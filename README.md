@@ -1,4 +1,4 @@
-# Virtucon RAG assessment
+# RAG assessment
 
 A small Python assistant that answers questions from local Markdown/text files.
 The pipeline builds a TF-IDF index at runtime and saves inspectable JSON at every
