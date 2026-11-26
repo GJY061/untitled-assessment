@@ -1,0 +1,9 @@
+API limits
+
+If you exceed the API rate limit of 120 requests per minute, requests receive HTTP 429 with a Retry-After header indicating how many seconds to wait.
+
+Webhook delivery
+
+Webhook delivery logs are retained for 14 days and include response status codes and delivery timestamps.
+
+Failed webhook deliveries are retried up to 5 times over 24 hours.

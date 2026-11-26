@@ -1,0 +1,17 @@
+RAG_Takehome_Virtucon.md
+
+# Local environments and credentials
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Generated JSON artifacts are intentionally included in the submission.
+# Call logs may contain provider identifiers; regenerate them locally.
+artifacts/llm_calls.jsonl

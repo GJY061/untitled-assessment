@@ -1,0 +1,60 @@
+[
+  {
+    "id": 1,
+    "question": "What authentication methods does the API support?",
+    "answer": "The API supports authentication with scoped API keys and OAuth 2.0 bearer tokens.",
+    "supported": true,
+    "citations": [
+      "chunk_148545c795c38d1155a27c07"
+    ],
+    "generation_method": "extractive"
+  },
+  {
+    "id": 2,
+    "question": "How long are webhook delivery logs retained?",
+    "answer": "Webhook delivery logs are retained for 14 days and include response status codes and delivery timestamps.",
+    "supported": true,
+    "citations": [
+      "chunk_9ba0aedc98c27fe9d0417689"
+    ],
+    "generation_method": "extractive"
+  },
+  {
+    "id": 3,
+    "question": "Is there a free plan for startups?",
+    "answer": "Virtucon offers a free plan for startups with up to 3 projects and 2 team members.",
+    "supported": true,
+    "citations": [
+      "chunk_148545c795c38d1155a27c07"
+    ],
+    "generation_method": "extractive"
+  },
+  {
+    "id": 4,
+    "question": "What happens if I exceed the rate limit?",
+    "answer": "If you exceed the API rate limit of 120 requests per minute, requests receive HTTP 429 with a Retry-After header indicating how many seconds to wait.",
+    "supported": true,
+    "citations": [
+      "chunk_9ba0aedc98c27fe9d0417689"
+    ],
+    "generation_method": "extractive"
+  },
+  {
+    "id": 5,
+    "question": "Can I delete customer data immediately on request?",
+    "answer": "You cannot delete customer data immediately on request: deletion requests remove active customer data within 24 hours, while backup copies expire within 30 days.",
+    "supported": true,
+    "citations": [
+      "chunk_bb94b3ddac6121414195b2c5"
+    ],
+    "generation_method": "extractive"
+  },
+  {
+    "id": 6,
+    "question": "Does the platform support GraphQL subscriptions?",
+    "answer": "The knowledge base does not provide enough information to answer this.",
+    "supported": false,
+    "citations": [],
+    "generation_method": "extractive"
+  }
+]

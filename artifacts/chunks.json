@@ -1,0 +1,23 @@
+[
+  {
+    "chunk_id": "chunk_9ba0aedc98c27fe9d0417689",
+    "doc_id": "doc_27de3467e5545046cc95",
+    "text": "API limits\n\nIf you exceed the API rate limit of 120 requests per minute, requests receive HTTP 429 with a Retry-After header indicating how many seconds to wait.\n\nWebhook delivery\n\nWebhook delivery logs are retained for 14 days and include response status codes and delivery timestamps.\n\nFailed webhook deliveries are retried up to 5 times over 24 hours.\n",
+    "start_char": 0,
+    "end_char": 355
+  },
+  {
+    "chunk_id": "chunk_bb94b3ddac6121414195b2c5",
+    "doc_id": "doc_dae3f909ecb76b114d47",
+    "text": "# Data policies\n\nYou cannot delete customer data immediately on request: deletion requests remove active customer data within 24 hours, while backup copies expire within 30 days.\n\nAudit logs are retained for 90 days and are separate from webhook delivery logs.\n",
+    "start_char": 0,
+    "end_char": 261
+  },
+  {
+    "chunk_id": "chunk_148545c795c38d1155a27c07",
+    "doc_id": "doc_4ea6ea41ce76bb862e52",
+    "text": "# Virtucon Cloud\n\nVirtucon Cloud is a fictional developer platform used only for this assessment.\n\n## Authentication\n\nThe API supports authentication with scoped API keys and OAuth 2.0 bearer tokens.\n\nAPI keys must be sent in the Authorization header and can be revoked from the dashboard.\n\n## Pricing\n\nVirtucon offers a free plan for startups with up to 3 projects and 2 team members.\n\nThe Team plan costs $29 per month and includes 20 projects.\n",
+    "start_char": 0,
+    "end_char": 447
+  }
+]
