@@ -12,7 +12,7 @@ from rag.validation import STAGES, combine_results, validate_artifacts, validate
 
 def run_pipeline(
     docs_dir: Path, questions_path: Path, artifacts_dir: Path,
-    chunk_size: int = 600, overlap: int = 100, generator: str = "auto",
+    chunk_size: int = 600, overlap: int = 100, generator: str = "extractive",
 ) -> dict:
     artifacts_dir.mkdir(parents=True, exist_ok=True)
     history = []
@@ -66,6 +66,7 @@ def run_pipeline(
     summary = {
         "documents": len(documents), "chunks": len(chunks), "questions": len(questions),
         "supported_answers": sum(a["supported"] for a in answers),
+        "generation_errors": sum(a.get("generation_method") == "openai_error" for a in answers),
         "citation_failures": sum(not v["passed"] for v in validations),
         "validation_failures": len(report["issues"]),
         "passed": report["passed"],

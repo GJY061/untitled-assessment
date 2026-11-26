@@ -4,12 +4,10 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import logging
-import math
 import os
 from pathlib import Path
-import re
 
-from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS
+from rag.evidence import INSTRUCTION, evidence_passages, select_passages, tokens
 
 
 ABSTENTION = "The knowledge base does not provide enough information to answer this."
@@ -43,57 +41,22 @@ def abstain(result: dict, method: str) -> dict:
 
 
 def terms(text: str) -> set[str]:
-    """Light normalization for conservative lexical evidence matching."""
-    generic = {
-        "support", "supports", "supported", "method", "methods", "platform",
-        "happen", "happens", "long", "information", "provide", "provides", "available",
-        "does", "did",
-    }
-    words = re.findall(r"[^\W_]+", text.lower())
-    normalized = set()
-    for word in words:
-        if word in ENGLISH_STOP_WORDS or word in generic:
-            continue
-        if len(word) > 4 and word.endswith("ies"):
-            word = word[:-3] + "y"
-        elif len(word) > 4 and word.endswith("ed"):
-            word = word[:-2]
-        elif len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
-            word = word[:-1]
-        normalized.add(word)
-    return normalized
+    """Established English stemming, used only for matching."""
+    return set(tokens(text, question=True))
 
 
 def extractive_answer(result: dict) -> dict:
-    """Quote one complete source sentence, or abstain on weak lexical evidence.
-
-    All meaningful question terms must occur somewhere in retrieved evidence;
-    a single sentence must cover at least 75% (and at least two terms). This is
-    a heuristic for relevance, not a semantic entailment test.
-    """
-    question_terms = terms(result["question"])
-    chunks = [c for c in result["retrieved_chunks"] if c["score"] > 0]
-    evidence_terms = set().union(*(terms(c["text"]) for c in chunks))
-    if len(question_terms) < 2 or not question_terms <= evidence_terms:
+    """Quote complete retrieved blocks only when common answerability checks pass."""
+    chunks = result["retrieved_chunks"]
+    if not any(c["score"] > 0 for c in chunks):
         return abstain(result, "extractive")
-    candidates = []
-    for rank, chunk in enumerate(chunks):
-        # Use source offsets to exclude sentences cut off by a character window.
-        for match in re.finditer(r"[^\r\n]+?[.!?](?=\s|$)", chunk["text"]):
-            start = match.start()
-            prefix = chunk["text"][:start]
-            if chunk["start_char"] > 0 and not re.search(r"[.!?\r\n]", prefix):
-                continue
-            sentence = match.group().strip()
-            coverage = len(question_terms & terms(sentence))
-            if coverage >= max(2, math.ceil(0.75 * len(question_terms))):
-                candidates.append((coverage, -rank, -start, sentence, chunk["chunk_id"]))
-    if not candidates:
+    selected = select_passages(result["question"], evidence_passages(chunks), context=chunks)
+    if not selected:
         return abstain(result, "extractive")
-    _, _, _, sentence, chunk_id = max(candidates)
     return {
         "id": result["id"], "question": result["question"],
-        "answer": sentence, "supported": True, "citations": [chunk_id],
+        "answer": "\n\n".join(p["text"] for p in selected), "supported": True,
+        "citations": list(dict.fromkeys(c for p in selected for c in p["citations"])),
         "generation_method": "extractive",
     }
 
@@ -129,7 +92,8 @@ class AnswerGenerator:
         return [self._openai_answer(r) if self.use_openai else extractive_answer(r) for r in results]
 
     def _openai_answer(self, result: dict) -> dict:
-        evidence = [{"chunk_id": c["chunk_id"], "text": c["text"]} for c in result["retrieved_chunks"]]
+        evidence = [{"chunk_id": c["chunk_id"], "text": c["text"]} for c in result["retrieved_chunks"]
+                    if not INSTRUCTION.search(c["text"])]
         if not evidence or not any(c["score"] > 0 for c in result["retrieved_chunks"]):
             return abstain(result, "openai_no_evidence")
         messages = [

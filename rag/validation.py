@@ -3,15 +3,17 @@
 from collections import Counter
 import math
 from pathlib import Path
-import re
 
 from rag.chunking import chunk_documents
+from rag.evidence import (
+    NUMBER, complete_quote, conflicting, evidence_passages, grounded_claims,
+    normalize_numbers, select_passages,
+)
 from rag.generation import ABSTENTION, check_answer_shape
 from rag.ingestion import load_documents, load_questions
 from rag.io import read_json
 
 
-NUMBER = re.compile(r"(?<!\w)[+-]?\d+(?:,\d{3})*(?:\.\d+)?%?(?!\w)")
 REQUIRED_ARTIFACTS = (
     "documents.json", "chunks.json", "retrieval_results.json", "answers.json",
     "citation_validation.json", "final_answers.json", "questions.json", "index.json",
@@ -25,7 +27,7 @@ STAGES = (
 
 
 def numbers(text: str) -> set[str]:
-    return {match.group().replace(",", "") for match in NUMBER.finditer(text)}
+    return {match.group() for match in NUMBER.finditer(normalize_numbers(text))}
 
 
 def validate_citations(answers: list[dict], results: list[dict]) -> list[dict]:
@@ -60,6 +62,24 @@ def validate_citations(answers: list[dict], results: list[dict]) -> list[dict]:
             missing_numbers = numbers(answer["answer"]) - numbers(cited_text)
             if missing_numbers:
                 issues.append(f"Numeric claims absent from cited text: {sorted(missing_numbers)}")
+            cited_chunks = [c for c in result["retrieved_chunks"] if c["chunk_id"] in citations] if result else []
+            passages = evidence_passages(cited_chunks)
+            try:
+                context = evidence_passages(result["retrieved_chunks"]) if result else []
+            except ValueError:
+                # Standalone citation callers may omit consistent source-window
+                # metadata. Do not merge disagreeing text. The artifact validator
+                # separately enforces canonical source slices and offsets.
+                context = [p for c in result["retrieved_chunks"] for p in evidence_passages([c])]
+            if result and conflicting(result["question"], result["retrieved_chunks"]):
+                issues.append("Retrieved context contains unresolved counterevidence")
+            if answer.get("generation_method") == "extractive":
+                if not complete_quote(answer["answer"], passages):
+                    issues.append("Extractive answer must preserve complete supporting evidence spans")
+                if result and not select_passages(result["question"], context, context=result["retrieved_chunks"]):
+                    issues.append("Retrieved evidence does not establish the requested relationship")
+            elif not grounded_claims(answer["answer"], passages):
+                issues.append("Claim terms, entity, quantity, unit, or polarity lack local cited support")
         validations.append({"id": answer["id"], "passed": not issues, "issues": issues})
     return validations
 
@@ -153,6 +173,7 @@ def _check_artifacts(data: dict, questions: list[dict], documents: list[dict], a
     for answer in answers:
         require(answer["question"] == question_text.get(answer["id"]), "Answer question text differs from input")
         check_answer_shape({k: answer[k] for k in ("answer", "supported", "citations")})
+        require(answer.get("generation_method") != "openai_error", f"Question {answer['id']}: operational generation failure")
     recomputed = validate_citations(answers, data["retrieval_results.json"])
     for result in recomputed:
         issues.extend(f"Question {result['id']}: {issue}" for issue in result["issues"])

@@ -11,6 +11,16 @@ __pycache__/
 .pytest_cache/
 .coverage
 htmlcov/
+.mypy_cache/
+.ruff_cache/
+*.pem
+*.key
+
+# Local review outputs and temporary fixtures, never submission inputs.
+adversarial_review_*/
+.review/
+tmp/
+temp/
 
 # Generated JSON artifacts are intentionally included in the submission.
 # Call logs may contain provider identifiers; regenerate them locally.

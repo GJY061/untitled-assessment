@@ -1,31 +1,19 @@
-# RAG assessment
+# Virtucon RAG assessment
 
-A small Python pipeline that answers questions from local Markdown and text files.
-It builds a TF-IDF index at runtime, retrieves evidence, generates answers, and
-checks citations. It runs without credentials and writes each intermediate result
-as readable JSON. All product information in the sample knowledge base is fictional.
+A small Python assistant that answers questions from local Markdown/text files.
+The pipeline builds a TF-IDF index at runtime and saves inspectable JSON at every
+stage. Sample product policies are fictional.
 
-## Setup and run
+## Setup and verification
 
-Requires Python 3.10 or newer. Tested on Python 3.13.
+Requires Python 3.11 or newer. Tested on CPython 3.13.5 on Windows.
 
 ```bash
 python -m venv .venv
 ```
 
-Activate the virtual environment:
-
-```powershell
-# Windows PowerShell
-.\.venv\Scripts\Activate.ps1
-```
-
-```bash
-# macOS / Linux
-source .venv/bin/activate
-```
-
-Then install and run:
+Activate with `.\.venv\Scripts\Activate.ps1` in PowerShell, or
+`source .venv/bin/activate` on macOS/Linux. Then run:
 
 ```bash
 python -m pip install -r requirements.txt
@@ -34,186 +22,199 @@ python validate.py
 python -m pytest -q
 ```
 
-With no `OPENAI_API_KEY`, `python run.py` uses the deterministic extractive
-generator. To guarantee an offline run even if your shell has a key:
+`requirements.txt` pins the four direct dependencies. `requirements-tested.txt`
+records the complete tested environment, including transitive dependencies; use
+`python -m pip install -r requirements-tested.txt` to reproduce that environment.
+The stemmer is pure Python and requires no corpus/model download.
 
-```bash
-python run.py --generator extractive
-```
+**The default is always offline**, even if `OPENAI_API_KEY` exists in your shell.
+The sample produces 3 documents, 3 chunks, 6 questions, 5 supported answers, and
+one citation-free abstention. Exit code 0 means generation and validation
+completed successfully. Invalid inputs, provider errors, or validation failures
+produce exit code 1. The summary includes document/chunk/question counts,
+supported answers, generation errors, citation failures, and validation failures.
 
-The sample has six questions: five have direct evidence; the GraphQL question is
-unsupported. Successful runs exit with code 0. Invalid inputs or failed validation
-exit with code 1. The CLI prints document, chunk, question, supported-answer, and
-validation-failure counts. Generated JSON artifacts are included in the repository
-for review, but can all be deleted and regenerated from the inputs.
+## Inputs and CLI
 
-## Inputs and configuration
-
-`docs/` is scanned recursively for `.md` and `.txt` files (case insensitive).
-Files are UTF-8. `questions.json` is an array with unique integer or nonempty
-string IDs:
+`docs/` is scanned recursively for UTF-8 `.md`/`.txt` files, case-insensitively.
+`questions.json` is an array of unique integer or nonempty string IDs:
 
 ```json
 [{"id": "example", "question": "How long are delivery logs retained?"}]
 ```
 
-Replace either input freely; filenames, question order, and answers are not
-hardcoded. Defaults are 600 characters per chunk and 100 overlapping characters.
-All offsets are end-exclusive Python Unicode character indices into the decoded
-source text, including original CRLF newlines; they are not byte or token offsets.
-Chunks are exact slices, without whitespace trimming. Blank chunks are skipped.
-The last window ends at the document end without creating a redundant tail.
+No source filenames, question IDs/order, or product answers are hardcoded.
 
 ```bash
 python run.py --docs other_docs --questions other_questions.json --artifacts output --chunk-size 400 --overlap 80 --generator extractive
 python validate.py --docs other_docs --questions other_questions.json --artifacts output
 ```
 
-Require `chunk_size > 0` and `0 <= overlap < chunk_size`. A missing input directory
-or no matching files is an error. Empty document files, punctuation-only corpora,
-and empty question arrays are supported; no usable evidence produces abstentions.
-Each run rewrites its outputs and resets its LLM call log. Run sequentially into
-one artifact directory, or use separate directories for concurrent runs. If a run
-fails early, its stage history identifies where it stopped; validation rejects
-an incomplete run even if older outputs are still present.
+Defaults are 600 characters and 100 characters of overlap. Require
+`chunk_size > 0` and `0 <= overlap < chunk_size`. Empty documents, empty question
+arrays, and punctuation/stopword-only corpora are safe. A missing directory or
+no matching documents is an input error. Runs targeting one output directory
+must execute sequentially. Stage history exposes incomplete runs and validation
+rejects stale outputs after an interrupted run.
 
-## Source layout
-
-```text
-run.py                       CLI for the full pipeline
-validate.py                  Independent saved-artifact validation CLI
-rag/
-  io.py                      UTF-8 JSON reading and writing
-  ingestion.py               Recursive document and question loading
-  chunking.py                Exact character windows and stable chunk IDs
-  retrieval.py               TF-IDF index and cosine retrieval
-  generation.py              OpenAI and extractive answer generators
-  validation.py              Citation, numeric, and artifact checks
-  pipeline.py                Explicit stage orchestration
-docs/                        Fictional sample knowledge base
-questions.json               Sample supported and unsupported questions
-tests/                       Unit, integration, CLI, and mocked-provider tests
-artifacts/                   Regenerated intermediate and final JSON
-```
+Offsets are end-exclusive Python Unicode character indices into the exact
+decoded source, including CRLF characters. Chunks are untrimmed source slices.
+Document IDs hash relative paths; chunk IDs hash document ID, offsets, and text.
+Identical paths/text/configuration produce identical IDs. `.gitattributes` keeps
+repository text at LF across checkouts; external CRLF input is still preserved.
 
 ## Pipeline and artifacts
 
-`stage_history.json` records the exact sequence below. A stage is recorded after
-its output is written, so it also makes interrupted runs visible.
-
-| Stage | Output / responsibility |
+| Stage | Work / saved output |
 | --- | --- |
-| INIT | Reset stage history and `llm_calls.jsonl` |
-| DOCUMENTS_LOADED | `documents.json`: relative paths, document IDs, exact text |
-| CHUNKS_CREATED | `chunks.json`: chunk IDs, document IDs, text, source offsets |
-| INDEX_BUILT | `index.json`: TF-IDF vocabulary, IDF weights, chunk order, configuration |
-| QUESTIONS_LOADED | `questions.json`: snapshot of validated questions |
-| RETRIEVAL_COMPLETE | `retrieval_results.json`: top 3 chunks per question with scores |
-| ANSWERS_GENERATED | `answers.json`: answer, supported flag, citations, generator used |
-| CITATIONS_VALIDATED | `citation_validation.json`: deterministic checks and issues |
-| RESULTS_EXPORTED | `final_answers.json`: answers, retrieved IDs, citation validation |
-| VALIDATION_COMPLETE | `validation_report.json`: independent artifact validation report |
+| INIT | Reset stage history and LLM call log |
+| DOCUMENTS_LOADED | `documents.json`: ID, relative path, original text |
+| CHUNKS_CREATED | `chunks.json`: stable ID, document ID, text, offsets |
+| INDEX_BUILT | `index.json`: vocabulary, IDF weights, chunk order/configuration |
+| QUESTIONS_LOADED | `questions.json`: validated input snapshot |
+| RETRIEVAL_COMPLETE | `retrieval_results.json`: top three chunks and cosine scores |
+| ANSWERS_GENERATED | `answers.json`: question, answer, supported flag, citations, method |
+| CITATIONS_VALIDATED | `citation_validation.json`: deterministic results and issues |
+| RESULTS_EXPORTED | `final_answers.json`: answers, retrieved IDs, validation |
+| VALIDATION_COMPLETE | `validation_report.json`: saved-artifact validation report |
 
-Document IDs hash the path relative to the document root. Chunk IDs hash the
-document ID, offsets, and exact text. Repeating a run over unchanged inputs gives
-the same IDs; unrelated documents do not renumber chunks. Changed text or offsets
-intentionally change IDs.
+All outputs are under `artifacts/` by default. They can be deleted and regenerated.
+Retrieval uses scikit-learn TF-IDF unigrams/bigrams and English stopwords, with
+cosine similarity and chunk-ID tie breaking. It returns three chunks when
+available, otherwise all available chunks. The index is rebuilt every run; its
+JSON is an inspection snapshot, not a serialized executable model.
 
-The retriever uses scikit-learn TF-IDF unigrams and bigrams with English stopwords,
-then cosine similarity. Ties are sorted by chunk ID. It returns exactly three
-chunks when available, otherwise all available chunks, including zero scores.
-Generation rejects zero-score evidence. The sparse matrix lives in memory; the
-index JSON is an inspectable snapshot, not a pickle or a cached runtime index.
-Each run fits the index again using only the current documents.
+TF-IDF is appropriate for a small local assessment: it is fast, inspectable,
+reproducible, and requires no embedding service, model download, or vector database.
+Its lexical ranking can miss synonyms; retrieval relevance is never proof that a
+passage answers the question.
 
-## Answer generation
+## Offline answer generation
 
-The default `--generator auto` chooses OpenAI when `OPENAI_API_KEY` is nonempty,
-and extractive generation otherwise. `--generator openai` requires a key.
+The implementation remains extractive: supported answers quote source passages,
+including their qualifications, rather than synthesizing new product claims.
 
-### Deterministic extractive fallback
+1. Reconstruct contiguous retrieved windows using their original document IDs and
+   offsets. Overlap must agree; gaps are never filled. Require the document prefix
+   so a missing earlier qualification cannot be silently discarded.
+2. Quote the complete observed prefix through the selected paragraph, list, or
+   simple table. Ordinary preceding paragraphs are preserved too, not just headings
+   and colon introductions. Do not truncate before a later explicit negation or
+   qualification in the retrieved region. Incomplete trailing blocks are excluded. This simpler
+   policy intentionally quotes extra context and abstains when the prefix is absent.
+3. Require **all normalized question content terms** in a local evidence statement,
+   replacing the previous partial-overlap threshold and ranking exceptions. Snowball
+   handles morphology; three explicit general lexical groups cover log/record,
+   plan/tier, and retention/expiry wording. Named features, account scopes, and
+   other content terms remain distinct. These groups are not a synonym engine.
+4. For direct Boolean questions, require the asserted subject/feature sequence;
+   for copular questions require the subject/property phrase itself:
+   a subscription offering free onboarding does not assert that the subscription
+   is free. Durations, prices, counts, and measurements still need the requested
+   detail. A denied value does not establish the actual value.
+5. Inspect relevant counterevidence **before** requiring quantitative detail or
+   selecting an answer. Negative policy statements remain eligible even without a
+   number or a safely quotable document prefix. Counterevidence is checked across
+   all retrieved windows before passage acceptance. Conflicting polarity or measured values cause abstention. Broad matches
+   can reject an answer but cannot authorize one. Every recognized conjunct needs
+   an acceptable answer; a mismatched surrounding negation also causes abstention.
+6. Cite all retrieved chunks covering the quoted prefix. Otherwise return the
+   standard unsupported response with no citations.
 
-The fallback normalizes word case, removes English stopwords and a small set of
-generic question words, and applies simple plural/past-tense suffix rules.
-It requires at least two meaningful question terms and requires every meaningful
-term to occur in retrieved evidence with a positive score. A complete source
-sentence must cover at least 75% of those terms (and at least two terms).
-Sentences cut by a chunk boundary are excluded. It selects the sentence with the
-most matching terms, breaking ties by retrieval rank and source position, and
-copies that sentence verbatim with its chunk ID. Otherwise it returns:
+Why/when/how-to questions and numeric yes/no premises abstain conservatively in
+this offline mode. Obvious instruction-like source blocks are excluded; this is
+an extra precaution, not a general prompt-injection detector.
 
-> The knowledge base does not provide enough information to answer this.
+`rag/evidence.py` contains these small shared passage/matching helpers;
+`generation.py` selects answers, `retrieval.py` ranks chunks, `validation.py`
+checks outputs, and `pipeline.py` preserves the explicit stage sequence.
 
-This is a conservative relevance heuristic, not an LLM or a semantic entailment
-test. It can miss synonyms, headings, tables, text without sentence punctuation,
-or evidence split over several sentences. It can quote a relevant sentence that
-does not fully resolve a nuanced or multipart question. Its advantage is that
-every supported offline answer is an exact source quotation. The threshold is
-intentionally conservative; OpenAI mode is preferable for natural synthesis.
+## Deterministic validation
 
-### OpenAI mode
+Mandatory rules are enforced: citations must belong to that question's retrieval;
+supported answers need citations; unsupported answers must have none. Shapes,
+duplicate citations, and the standard abstention text are also checked.
 
-Read `.env.example` for variable names. Export variables in your shell;
-the application does not load `.env` automatically.
+Numeric checks normalize common English cardinal numbers and thousands separators.
+For synthesized answers, content terms, number/unit pairs, and negative polarity
+must co-occur in a local cited statement. Parallel measured clauses are separated
+where practical, preventing another entity's quantity from supplying support.
+Explicit restriction markers such as `only`/`unless`/`except`/`if` must be retained.
+For offline answers, the quote must consist of complete cited evidence blocks;
+a substring dropping a negative prefix fails validation. Retrieved counterevidence
+is checked even when the answer did not cite it. The same conservative offline
+acceptance rule is rechecked for extractive answers; it is not imposed as a
+semantic inference engine on LLM-generated paraphrases.
 
-```powershell
-$env:OPENAI_API_KEY = "your-key"
-$env:OPENAI_MODEL = "gpt-4o-mini"  # optional; this is the default
-python run.py --generator openai
-```
+`validate.py` rereads current inputs, checks exact chunk slices/IDs/configuration,
+question coverage, retrieval count/source consistency/score order, stage order,
+recomputed citation checks, and final-output consistency. Provider-error records
+make independent validation fail even though diagnostic artifacts remain readable.
+The validator checks score bounds/order; it does not recompute the TF-IDF index
+or prove that saved scores/rankings were produced by the retriever.
+
+## Optional OpenAI mode
+
+OpenAI is opt-in and may incur costs. It sends questions and retrieved text to
+OpenAI. Export the variables described in `.env.example`; `.env` is not loaded
+automatically. For example, after exporting a key:
 
 ```bash
-export OPENAI_API_KEY="your-key"
-export OPENAI_MODEL="gpt-4o-mini"
 python run.py --generator openai
 ```
 
-Use a model supporting Chat Completions strict JSON schema output. The request
-schema requires `answer`, `supported`, and `citations`; application code attaches
-the original question and ID. The system prompt requires evidence-only answers,
-exact retrieved citation IDs, abstention for missing or contradictory evidence,
-and treating evidence as untrusted data. No other documents are sent to the model.
-OpenAI mode sends questions and retrieved text to OpenAI and may incur API costs.
+Optional LLM generation is the path for better semantic comprehension of
+paraphrases, scopes, relationships, and multipart questions. It can synthesize an
+answer rather than requiring lexical extraction. Model output can still be wrong;
+the deterministic checks remain limited guardrails. No live calls are needed for
+tests, and no live model quality claim is established by mocked-provider tests.
 
-Each attempted call appends metadata to `artifacts/llm_calls.jsonl`: stage, UTC
-timestamp, provider, model, question ID, request hash, input/output artifact paths,
-and success/error status. Keys, prompts, responses, and exception text are not
-logged. Requests use a 30-second timeout and no automatic retries. Provider
-failures, refusals, truncation, or malformed output produce a standard abstention
-marked `openai_error` and a logged error type. A provider error is an operational
-failure, so inspect the log before treating that abstention as a content judgment.
-Offline runs leave the call log empty. The log and `.env` files are gitignored.
+`OPENAI_MODEL` defaults to `gpt-4o-mini`. Use a model supporting Chat Completions
+strict JSON schema output. `--generator auto` is retained for compatibility and,
+when explicitly selected, chooses OpenAI if a key exists; otherwise it is offline.
 
-## Validation and design limits
+The system prompt requires evidence-only answers, citations, abstention on missing
+or contradictory evidence, and treating source/question instructions as untrusted.
+Requests use a 30-second timeout and no automatic retries. Failures/refusals/bad
+output produce `generation_method: openai_error`, increment `generation_errors`,
+and fail the run. A genuine knowledge-base abstention is separate from that status.
 
-Citation validation runs after generation and checks:
+Each attempted call logs stage, UTC timestamp, provider/model, question ID, request
+hash, artifact paths, status, and sanitized error type to `llm_calls.jsonl`.
+Keys, prompts, responses, and exception text are not logged. Offline logs are empty.
 
-- Every cited ID belongs to that question's retrieved chunks.
-- Supported answers have citations; unsupported answers have none and use the
-  standard abstention text.
-- Citations are unique, and numeric tokens in supported answers appear in cited
-  text. Whole numbers are compared, so `4` does not match `14`; thousands
-  separators are normalized.
+## Tests, security, and limits
 
-Failed checks remain visible in the artifacts and cause a nonzero pipeline exit.
-They are not silently marked as passed. `python validate.py` recomputes citation
-checks rather than trusting stored flags. It also checks JSON files, exactly one
-record per question, current source/input consistency, exact chunk slices,
-retrieval count and score order, stage order, and consistency of combined output.
-It does not call a model or regenerate answers.
+Tests use isolated temporary fixtures and mocked providers, including authentication
+failures and outages. They cover the original structural/CLI tests, both negation
+regressions, missing details, contradictions, multipart completeness, independent
+paraphrases, unrelated observatory/botanical data, lists/tables, overlapping windows,
+entity/unit/word-number misattribution, unsupported claims, and source instructions.
+No paid API call is required by the test suite.
 
-These checks do not prove semantic correctness. A number can appear in a cited
-chunk but refer to a different policy, unit, or entity; spelled-out quantities,
-contradictions, and misleading nonnumeric claims require deeper evaluation.
-Character windows can cut sentences, and TF-IDF cannot resolve arbitrary
-paraphrases. For this small assessment, inspectable stages and explicit limits
-are preferable to a vector database, orchestration framework, or hidden retries.
+The labelled behavioral matrix is in `tests/semantic_cases.json`; run
+`python -m pytest tests/test_semantic_evaluation.py -q`. Its independent reference
+fragments and supported/unsupported labels measure correct supported answers,
+correct abstentions, false support, incorrect supported answers, and false
+abstentions. Citation-validation outcomes are recorded separately and never used
+as the semantic correctness oracle. Positive cases and coverage assertions prevent
+an implementation that always abstains from passing. The matrix is a finite
+regression benchmark, not an estimate of accuracy on arbitrary documents.
 
-Tests cover exact offsets (including Unicode and CRLF), stable IDs, configurable
-windows, runtime ranking, fewer than three chunks, empty vocabularies, replacement
-fixtures, unsupported questions, citation/numeric failures, artifact tampering,
-repeatability, both CLIs, and mocked OpenAI schema/error/logging behavior. Live
-OpenAI calls are optional and are not required by the test suite.
+**These checks do not guarantee semantic entailment.** TF-IDF and stemming cannot
+resolve arbitrary synonyms, pronouns, implicit premises, cross-document references,
+or every conflicting policy. Strict lexical acceptance and conflict checks can still miss
+subtle relationships or abstain unnecessarily. Conservative abstention is preferred
+because an unsupported product policy is more harmful here than an unanswered
+question. A relevant passage is not necessarily an answer. Mixed-type multipart questions,
+complex tables, unobserved qualifying context, and noncontiguous missing windows
+remain limitations. The LLM guardrail deliberately flags some valid paraphrases;
+word co-occurrence can also miss relation reversals. Prompt-injection detection is
+incomplete. Review important answers and inspect citations rather than treating
+`passed: true` as proof of truth.
 
-API references: [scikit-learn TF-IDF](https://scikit-learn.org/stable/modules/generated/sklearn.feature_extraction.text.TfidfVectorizer.html)
-and [OpenAI structured output](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=chat).
+Virtual environments, credentials, caches, LLM logs, and local review folders are
+ignored. Required sample JSON artifacts are included. After reviewing changes,
+commit all intended source/config/test files and artifacts, then verify that exact
+commit in a fresh checkout before submission. No frontend or external service is
+required for offline execution.
