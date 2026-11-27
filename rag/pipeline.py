@@ -14,28 +14,35 @@ def run_pipeline(
     docs_dir: Path, questions_path: Path, artifacts_dir: Path,
     chunk_size: int = 600, overlap: int = 100, generator: str = "extractive",
 ) -> dict:
+    # make directory and parent directory
     artifacts_dir.mkdir(parents=True, exist_ok=True)
     history = []
 
     def advance(stage: str) -> None:
+        # stage-transition helper
         if STAGES[len(history)] != stage:
             raise RuntimeError(f"Unexpected stage: {stage}")
         history.append(stage)
         write_json(artifacts_dir / "stage_history.json", history)
         print(stage)
+        # nested advance() function accesses history and artifacts_dir from its enclosing run_pipeline() call.
 
     advance("INIT")
     # Each run gets its own call log; no stale calls from a prior run.
     (artifacts_dir / "llm_calls.jsonl").write_text("", encoding="utf-8")
+    # Writing an empty string creates an empty log or truncates an existing one.
     documents = load_documents(docs_dir)
     write_json(artifacts_dir / "documents.json", documents)
     advance("DOCUMENTS_LOADED")
 
+    # A chunk is a fixed character window. Ranking smaller sections can locate the relevant material more precisely.
     chunks = chunk_documents(documents, chunk_size, overlap)
     write_json(artifacts_dir / "chunks.json", chunks)
     advance("CHUNKS_CREATED")
 
     retriever = TfidfRetriever(chunks)
+    # BM25 adds retrieval parameters and another implementation
+    # TF-IDF provides transparent local retrieval without credentials or a model service. It is suitable for this small corpus, although it is weaker at matching paraphrases
     write_json(artifacts_dir / "index.json", {
         **retriever.describe(), "chunk_size": chunk_size, "overlap": overlap,
     })

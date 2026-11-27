@@ -23,5 +23,6 @@ def chunk_documents(documents: list[dict], chunk_size: int = 600, overlap: int =
                     "end_char": end,
                 })
             if end == len(text):
+                # break because overlap can otherwise produce a redundant trailing window
                 break
     return chunks
